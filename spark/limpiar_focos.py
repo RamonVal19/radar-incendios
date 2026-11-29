@@ -1,4 +1,4 @@
-"""Job de Spark del rol A: genera la tabla `focos` (contrato schemas/esquemas.md, sección 2)
+"""Job de Spark que genera la tabla `focos` (contrato en schemas/esquemas.md, sección 2)
 y calcula el umbral de `dia_muchos_focos` (percentil 90 del histórico).
 
 Responsable: Ramón Valenzuela.
@@ -11,7 +11,7 @@ Qué hace:
 5. Calcula `celda_id` y descarta los focos que caen fuera de la tabla `celdas`.
 6. Guarda el resultado en /clean/focos/ (Parquet).
 7. Calcula el percentil 90 de focos por celda y día en las temporadas 2013-2024, contando solo
-   los días con al menos un foco (sin mirar 2025), y lo deja en data/umbral.txt.
+   los días con al menos un foco (2025 se deja fuera porque es la temporada de validación), y lo deja en data/umbral.txt.
 
 Ejecutar (PowerShell, desde la carpeta del repo):
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/limpiar_focos.py 2>$null
