@@ -1,0 +1,74 @@
+# Rol D (Matías): Hive, Elasticsearch y Kibana, encima del cluster de docker-compose.yml.
+# Va en un archivo aparte para no afectar el entorno de los demás si algo falla.
+#
+# Levantar (desde la carpeta del repo):
+#   docker compose -f docker-compose.yml -f docker-compose.matias.yml up -d
+# Con Kibana (desde el 26-nov):
+#   docker compose -f docker-compose.yml -f docker-compose.matias.yml --profile kibana up -d
+#
+# Memoria: con todo encendido, Docker Desktop necesita unos 8 GB asignados.
+# Si Elasticsearch no arranca en Windows:
+#   wsl -d docker-desktop sysctl -w vm.max_map_count=262144
+#
+# Hive usa el metastore embebido (Derby) dentro del contenedor, sin volumen.
+# Si el contenedor se recrea, el metastore queda vacío: basta volver a ejecutar
+# hive/crear_tablas.sql, que no toca los datos porque las tablas son EXTERNAL.
+
+services:
+  # Se agrega al namenode de docker-compose.yml (no lo reemplaza): autoriza a Hive
+  # a actuar en HDFS en nombre del usuario que se conecta con beeline.
+  # Sin esto HDFS responde "User: ... is not allowed to impersonate ...".
+  namenode:
+    environment:
+      - CORE_CONF_hadoop_proxyuser_root_hosts=*
+      - CORE_CONF_hadoop_proxyuser_root_groups=*
+      - CORE_CONF_hadoop_proxyuser_hive_hosts=*
+      - CORE_CONF_hadoop_proxyuser_hive_groups=*
+
+  hive:
+    image: apache/hive:3.1.3
+    container_name: hive
+    hostname: hive
+    environment:
+      - SERVICE_NAME=hiveserver2
+      # Sin HADOOP_USER_NAME: Hive trabaja como el usuario hive del contenedor, que es
+      # el dueño de su carpeta de trabajo. Con root, Tez rechaza la carpeta y los jobs fallan.
+      # Conectarse siempre con beeline -n hive.
+      # doAs=false: Hive lee HDFS con su propio usuario, sin suplantar al de beeline.
+      - SERVICE_OPTS=-Dhive.server2.enable.doAs=false
+    ports:
+      - "10000:10000"   # HiveServer2 (beeline / JDBC)
+      - "10002:10002"   # Interfaz web de HiveServer2
+    volumes:
+      - ./:/opt/proyecto:ro   # Los .sql del repo quedan en /opt/proyecto/hive/
+    depends_on:
+      - namenode
+      - datanode
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: elasticsearch
+    hostname: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3   # Misma versión exacta que Elasticsearch
+    container_name: kibana
+    hostname: kibana
+    profiles: ["kibana"]   # Solo arranca con --profile kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+
+volumes:
+  es_data:
