@@ -6,3 +6,4 @@ data/raw/**
 !data/raw/open-meteo/open-meteo-36.87S72.36W96m.csv
 __pycache__/
 *.tmp
+data/export/

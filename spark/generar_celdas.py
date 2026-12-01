@@ -1,19 +1,29 @@
-"""Job de Spark del rol A: genera la tabla fija `celdas` (contrato schemas/esquemas.md, sección 1).
+"""Trabajo de Spark que construye la tabla fija `celdas`, definida en la sección 1 de
+schemas/esquemas.md. Esta tabla establece la grilla espacial del estudio y la utilizan la
+descarga del clima, la depuración de focos, el cruce y las tablas de Hive.
 
 Responsable: Ramón Valenzuela.
 
-Qué hace:
-1. Lee los CSV de FIRMS VIIRS S-NPP de Chile desde HDFS (/raw/firms/).
-2. Se queda con los focos de vegetación (type = 0) de las temporadas 2013-2024
-   (1-jul-2012 a 30-jun-2024) dentro de la zona de estudio.
-3. Calcula la celda de 0,25° de cada foco y se queda con las celdas distintas.
-4. Agrega unas 30 celdas de control: celdas de la zona de estudio, en territorio chileno,
-   que nunca tuvieron focos en el histórico, elegidas al azar con semilla fija.
-5. Guarda el resultado en data/celdas.csv (para el repo y el script de descarga del clima)
-   y en /clean/celdas/ (Parquet, para los demás jobs y Hive).
+Procedimiento:
+1. Lee los archivos CSV de NASA FIRMS (sensor VIIRS, satélite S-NPP) de Chile almacenados
+   en HDFS (/raw/firms/).
+2. Selecciona los focos de vegetación (type = 0) ubicados en la zona de estudio
+   (latitud -39,6 a -32,0 y longitud -74,0 a -70,0) y detectados entre el 1 de julio de 2012
+   y el 30 de junio de 2024, que corresponden a las temporadas históricas 2013 a 2024.
+3. Asigna cada foco a una celda de 0,25°, cuyo centro se calcula como
+   floor(coordenada / 0,25) * 0,25 + 0,125, y conserva las celdas distintas.
+4. Agrega celdas de control: Celdas de la grilla situadas en territorio chileno, a más de
+   media celda de la costa y de la frontera, que no registraron focos en el período
+   histórico. Se eligen al azar con semilla fija, hasta un máximo de 30. Con los datos
+   completos solo existían 2 candidatas, porque casi todo el territorio de la zona registró
+   al menos un foco.
+5. Guarda el resultado en data/celdas.csv, que utiliza el script de descarga del clima, y en
+   /clean/celdas/ en formato Parquet, para los demás trabajos de Spark y para Hive.
 
-Ejecutar (PowerShell, desde la carpeta del repo):
-  docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/generar_celdas.py
+Resultado con los datos completos: 276 celdas, 274 con focos y 2 de control.
+
+Ejecución (PowerShell, desde la carpeta del repositorio):
+  docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/generar_celdas.py 2>$null
 """
 import csv
 import math
