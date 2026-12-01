@@ -1,20 +1,20 @@
-"""Carga los CSV de focos y resultado en Elasticsearch, con fecha tipo date y ubicacion tipo geo_point.
+"""Carga los CSV de focos y resultado en Elasticsearch, con fecha de tipo date y ubicacion de tipo geo_point.
 
-Responsable: Matías Vera (rol D). Contrato: schemas/esquemas.md.
+Responsable: Matías Vera. Contrato: schemas/esquemas.md.
 
-Usa solo la biblioteca estándar de Python, así que corre dentro del contenedor de Spark
-sin instalar nada. Para cada índice busca, dentro de la carpeta --ruta:
+Utiliza solo la biblioteca estándar de Python, por lo que se ejecuta dentro del contenedor de
+Spark sin instalar paquetes. Para cada índice busca, dentro de la carpeta --ruta:
   - <indice>.csv (por ejemplo data/sample/focos.csv), o
-  - una carpeta <indice>/ con los part-*.csv que deja Spark al exportar con
+  - una carpeta <indice>/ con los archivos part-*.csv que genera Spark al exportar con
     df.write.csv(..., header=True).
 
-Cada vez que se ejecuta borra y vuelve a crear los índices, así que se puede repetir.
+En cada ejecución elimina y vuelve a crear los índices, por lo que puede repetirse.
 
-Ejecutar (PowerShell, desde la carpeta del repo, con Elasticsearch levantado):
+Ejecución (PowerShell, desde la carpeta del repositorio, con Elasticsearch en funcionamiento):
   Prueba con la muestra:
     docker exec spark-master python3 /opt/proyecto/scripts/cargar_es.py --ruta /opt/proyecto/data/sample --es http://elasticsearch:9200
-  Final (Ramón, después de exportar focos y resultado a CSV desde Spark):
-    docker exec spark-master python3 /opt/proyecto/scripts/cargar_es.py --ruta <carpeta_exportada> --es http://elasticsearch:9200
+  Datos reales (después de spark/exportar_csv.py y de copiar /export a data/export/):
+    docker exec spark-master python3 /opt/proyecto/scripts/cargar_es.py --ruta /opt/proyecto/data/export --es http://elasticsearch:9200
   Desde Windows con Python instalado se usa --es http://localhost:9200.
 """
 import argparse
@@ -45,7 +45,7 @@ COLUMNAS = {
         "regla_diaria_d1": BOOL, "dia_muchos_focos": BOOL,
     },
 }
-# Columnas de donde sale ubicacion
+# Columnas con las que se construye ubicacion
 COORDENADAS = {"focos": ("lat", "lon"), "resultado": ("lat_celda", "lon_celda")}
 
 
@@ -89,7 +89,7 @@ def archivos_de(ruta, indice):
         return [unico]
     partes = sorted(glob.glob(os.path.join(ruta, indice, "*.csv")))
     if not partes:
-        sys.exit(f"No encontré {unico} ni archivos .csv en {os.path.join(ruta, indice)}/")
+        sys.exit(f"No se encontró {unico} ni archivos .csv en {os.path.join(ruta, indice)}/")
     return partes
 
 
@@ -101,10 +101,10 @@ def documentos(indice, archivos):
                 doc = {"fecha": fila["fecha"]}
                 for col, tipo in COLUMNAS[indice].items():
                     v = convertir(fila.get(col), tipo)
-                    if v is not None:   # los vacíos (por ejemplo los _d1 del primer día) quedan sin campo
+                    if v is not None:   # los valores vacíos (por ejemplo, los _d1 del primer día) se omiten
                         doc[col] = v
                 doc["ubicacion"] = {"lat": float(fila[lat_col]), "lon": float(fila[lon_col])}
-                # _id estable: si se carga dos veces, no se duplica
+                # _id fijo: Una segunda carga no duplica los documentos
                 if indice == "resultado":
                     _id = f"{fila['celda_id']}_{fila['fecha']}"
                 else:

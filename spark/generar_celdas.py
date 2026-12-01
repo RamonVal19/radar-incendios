@@ -36,7 +36,7 @@ from pyspark.sql import functions as F
 # Parámetros
 # ---------------------------------------------------------------------------
 ENTRADA_FIRMS = "hdfs://namenode:9000/raw/firms/*.csv"
-SALIDA_CSV = "/opt/proyecto/data/celdas.csv"          # archivo local (carpeta del repo)
+SALIDA_CSV = "/opt/proyecto/data/celdas.csv"          # archivo local (carpeta del repositorio)
 SALIDA_PARQUET = "hdfs://namenode:9000/clean/celdas/"
 
 LAT_MIN, LAT_MAX = -39.6, -32.0      # zona de estudio
@@ -49,8 +49,8 @@ TAM = 0.25                           # tamaño de la celda en grados
 MARGEN = 0.125                       # distancia mínima (media celda) a la costa y a la frontera para las celdas de control
 
 # Contorno aproximado de Chile continental en la zona de estudio: (latitud, longitud de la costa,
-# longitud de la frontera con Argentina). Solo se usa para elegir celdas de control en tierra
-# chilena. Entre dos latitudes se interpola en línea recta.
+# longitud de la frontera con Argentina). Se utiliza solo para elegir celdas de control en
+# territorio chileno. Entre dos latitudes consecutivas se interpola linealmente.
 CONTORNO = [
     (-32.0, -71.52, -70.20),
     (-33.0, -71.65, -70.00),

@@ -1,15 +1,14 @@
-"""Genera datos SINTETICOS (inventados) con las columnas de schemas/esquemas.md v3.
+"""Genera datos sintéticos con las columnas de schemas/esquemas.md.
 
-Sirven solo para programar y probar los jobs mientras llegan los datos reales.
-No usar para resultados del proyecto.
+Los datos se utilizaron para desarrollar y probar los trabajos de Spark antes de contar con
+los datos reales, y no forman parte de los resultados del proyecto.
 
 Uso: python scripts/generar_muestras_sinteticas.py
 Salida: data/sample/*.csv
 
-Las tablas son coherentes entre si: clima_diario se calcula desde clima_horario,
-y resultado y evaluacion_regla se calculan desde focos, clima_diario y celdas
-con las reglas del contrato. Asi cada integrante puede comparar la salida de su
-job con el CSV esperado.
+Las tablas son coherentes entre sí: clima_diario se calcula a partir de clima_horario, y
+resultado y evaluacion_regla a partir de focos, clima_diario y celdas, con las reglas del
+contrato. Esto permite comparar la salida de cada trabajo con el CSV esperado.
 """
 import csv
 import math
@@ -53,19 +52,19 @@ celdas = [{"celda_id": c, "lat_celda": la, "lon_celda": lo, "zona": math.floor(l
            "es_control": b(ctrl)} for c, la, lo, ctrl in CELDAS]
 guardar("celdas.csv", ["celda_id", "lat_celda", "lon_celda", "zona", "es_control"], celdas)
 
-# 2. clima_horario (dias con calor, viento y lluvia variables)
+# 2. clima_horario (días con temperatura, viento y lluvia variables)
 horario = []
 perfil_dia = {}
 for c, la, lo, ctrl in CELDAS:
     for f in FECHAS:
-        calor = random.uniform(22, 36)          # temperatura maxima del dia
-        seco = random.uniform(15, 45)           # humedad minima del dia
+        calor = random.uniform(22, 36)          # temperatura máxima del día
+        seco = random.uniform(15, 45)           # humedad mínima del día
         viento_base = random.uniform(8, 22)
-        ventoso = random.random() < 0.3         # algunos dias con viento fuerte
+        ventoso = random.random() < 0.3         # algunos días con viento intenso
         llueve = random.random() < 0.15
         perfil_dia[(c, f)] = (calor, seco, viento_base, ventoso, llueve)
         for h in range(24):
-            ciclo = math.cos((h - 16) / 24 * 2 * math.pi)      # maximo a las 16:00
+            ciclo = math.cos((h - 16) / 24 * 2 * math.pi)      # máximo a las 16:00
             temp = calor - 9 * (1 - ciclo) / 2
             hr = seco + 40 * (1 - ciclo) / 2
             viento = viento_base * (0.6 + 0.4 * (ciclo + 1) / 2)
@@ -101,7 +100,7 @@ diario_filas = sorted(diario.values(), key=lambda x: (x["celda_id"], x["fecha"])
 guardar("clima_diario.csv", ["fecha", "celda_id", "tmax", "hr_min", "viento_max", "rafaga_max",
                              "lluvia_dia", "horas_regla", "horas_regla_rafaga"], diario_filas)
 
-# 4. focos (mas focos en dias calurosos y secos, ninguno en la celda control)
+# 4. focos (más focos en días calurosos y secos, ninguno en la celda de control)
 focos = []
 for c, la, lo, ctrl in CELDAS:
     if ctrl:
@@ -120,7 +119,7 @@ for c, la, lo, ctrl in CELDAS:
                           "daynight": "D" if hora_utc.startswith("1") else "N"})
 guardar("focos.csv", ["fecha", "hora_utc", "lat", "lon", "celda_id", "frp", "confidence", "daynight"], focos)
 
-# 5. resultado (una fila por celda y dia)
+# 5. resultado (una fila por celda y día)
 info = {c["celda_id"]: c for c in celdas}
 conteo = {}
 for fo in focos:
@@ -162,7 +161,7 @@ campos_res = ["fecha", "anio", "temporada", "es_validacion", "celda_id", "lat_ce
               "regla_diaria", "regla_simultanea", "regla_rafaga", "regla_diaria_d1", "dia_muchos_focos"]
 guardar("resultado.csv", campos_res, resultado)
 
-# 6. evaluacion_regla (por version de la regla y temporada)
+# 6. evaluacion_regla (por versión de la regla y temporada)
 evaluacion = []
 columnas = {"diaria": "regla_diaria", "simultanea": "regla_simultanea",
             "rafaga": "regla_rafaga", "diaria_d1": "regla_diaria_d1"}

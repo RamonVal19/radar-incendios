@@ -1,40 +1,33 @@
-"""Job de Spark del rol B: arma clima_horario desde los CSV de Open-Meteo y lo resume en clima_diario.
+"""Trabajo de Spark que construye la tabla clima_horario a partir de los CSV de Open-Meteo
+y la resume en la tabla clima_diario, definidas en las secciones 3 y 4 de schemas/esquemas.md.
 
-Responsable: Daniel Herrero. Contrato: schemas/esquemas.md, secciones 3 y 4.
+Responsable: Daniel Herrero.
 
-Entrada (modo normal): una carpeta con los CSV de Open-Meteo tal como vienen de la API
-(format=csv). Cada archivo trae 3 líneas de metadatos antes de la tabla, y el celda_id
-se toma del nombre del archivo:
-  - "<celda_id>.csv", por ejemplo -36.875_-72.375.csv (nombre que usa descargar_clima.py)
-  - "open-meteo-36.87S72.36W96m.csv" (nombre por defecto de Open-Meteo). Como Open-Meteo
-    ajusta la coordenada a su propia grilla, se recalcula la celda con la fórmula del contrato.
+La entrada es una carpeta con los CSV de Open-Meteo en el formato que entrega la API
+(format=csv). Cada archivo contiene 3 líneas de metadatos antes de la tabla, y el celda_id
+se obtiene del nombre del archivo:
+  - "<celda_id>.csv", por ejemplo -36.875_-72.375.csv, nombre que asigna descargar_clima.py.
+  - "open-meteo-36.87S72.36W96m.csv", nombre por defecto de Open-Meteo. Como Open-Meteo
+    ajusta la coordenada a su propia grilla, la celda se recalcula con la fórmula del contrato.
 
-Ejecutar (PowerShell, desde la carpeta del repo):
+Ejecución (PowerShell, desde la carpeta del repositorio):
 
-  # 1) Lectura de los CSV crudos -> clima_horario y clima_diario
+  # Datos reales: /raw/open-meteo/ -> /clean/clima_horario/ y /clean/clima_diario/
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/clima_diario.py
 
-  # 2) Prueba del resumen diario con la muestra y comparación con data/sample/clima_diario.csv
+  # Prueba con la muestra: guarda en /prueba/ y compara con data/sample/clima_diario.csv
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/clima_diario.py --muestra
-
-  # Revisar lo guardado
-  docker exec namenode hdfs dfs -ls /prueba
-
-Para la ejecución final, Ramón cambia las rutas de abajo a /raw/open-meteo/ y /clean/.
 """
 import sys
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-# ---------------------------------------------------------------------------
-# Rutas y parámetros (se cambian aquí para la ejecución final)
-# ---------------------------------------------------------------------------
-ENTRADA_CRUDO = "hdfs://namenode:9000/raw/open-meteo/"          # carpeta de CSV de Open-Meteo
+ENTRADA_CRUDO = "hdfs://namenode:9000/raw/open-meteo/"
 MUESTRA_HORARIO = "file:///opt/proyecto/data/sample/clima_horario.csv"
-ESPERADO_DIARIO = "file:///opt/proyecto/data/sample/clima_diario.csv"  # solo para --muestra
-SALIDA_HORARIO = "hdfs://namenode:9000/clean/clima_horario/"
-SALIDA_DIARIO = "hdfs://namenode:9000/clean/clima_diario/"
+ESPERADO_DIARIO = "file:///opt/proyecto/data/sample/clima_diario.csv"
+SALIDA_REAL = "hdfs://namenode:9000/clean/"
+SALIDA_MUESTRA = "hdfs://namenode:9000/prueba/"   # la muestra no sobrescribe los datos reales
 
 UMBRAL_TEMP = 30.0     # °C, la regla exige temp > 30
 UMBRAL_HR = 30.0       # %, la regla exige hr < 30
@@ -61,12 +54,12 @@ def leer_open_meteo(spark, carpeta):
     lineas = (spark.read.text(carpeta)
               .withColumn("archivo", F.regexp_extract(F.input_file_name(), r"([^/]+)\.csv$", 1)))
 
-    # El encabezado de la tabla es la línea que parte con "time,". Se lee una vez para saber
-    # en qué posición viene cada variable, así no depende del orden de la URL.
+    # El encabezado de la tabla es la línea que comienza con "time,". Se lee una sola vez para
+    # conocer la posición de cada variable, de modo que no dependa del orden de la consulta.
     encabezados = [r.value for r in lineas.filter(F.col("value").startswith("time,"))
                    .select("value").distinct().collect()]
     if not encabezados:
-        sys.exit(f"No encontré CSV de Open-Meteo en {carpeta}")
+        sys.exit(f"No se encontraron archivos CSV de Open-Meteo en {carpeta}")
     if len(encabezados) > 1:
         sys.exit(f"Los archivos traen encabezados distintos: {encabezados}")
     nombres = [c.split(" (")[0] for c in encabezados[0].split(",")]  # "temperature_2m (°C)" -> "temperature_2m"
@@ -74,12 +67,12 @@ def leer_open_meteo(spark, carpeta):
     if faltan:
         sys.exit(f"Faltan variables en los CSV: {faltan}. Encabezado: {encabezados[0]}")
 
-    # Solo las filas de datos (empiezan con AAAA-MM-DDTHH:MM). Así se saltan las 3 líneas
-    # de metadatos y el encabezado de cada archivo, aunque Spark lea varios archivos juntos.
+    # Se conservan solo las filas de datos, que comienzan con AAAA-MM-DDTHH:MM. Así se omiten las
+    # 3 líneas de metadatos y el encabezado de cada archivo, aunque Spark lea varios a la vez.
     datos = lineas.filter(F.col("value").rlike(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2},"))
     partes = F.split("value", ",")
 
-    # celda_id desde el nombre del archivo
+    # celda_id a partir del nombre del archivo
     directo = F.regexp_extract("archivo", r"^(-?\d+\.\d{3}_-?\d+\.\d{3})$", 1)
     patron = r"^open-meteo-(\d+(?:\.\d+)?)([NS])(\d+(?:\.\d+)?)([EW])"
     lat = F.regexp_extract("archivo", patron, 1).cast("double") * \
@@ -103,7 +96,7 @@ def leer_open_meteo(spark, carpeta):
     sin_celda = [r.archivo for r in horario.filter(F.col("celda_id").isNull())
                  .select("archivo").distinct().collect()]
     if sin_celda:
-        sys.exit(f"No pude sacar el celda_id del nombre de estos archivos: {sin_celda}")
+        sys.exit(f"No se pudo obtener el celda_id del nombre de estos archivos: {sin_celda}")
     return horario.drop("archivo")
 
 
@@ -126,7 +119,7 @@ def resumir_diario(horario):
         F.max("rafaga").alias("rafaga_max"),
         F.round(F.sum("lluvia_hora"), 2).alias("lluvia_dia"),
         # Horas del día en que las tres condiciones se cumplen a la vez (regla simultánea).
-        # Si falta un dato en esa hora, la hora no cuenta.
+        # Una hora con algún dato faltante no se contabiliza.
         F.sum(F.when(regla, 1).otherwise(0)).cast("int").alias("horas_regla"),
         F.sum(F.when(regla_rafaga, 1).otherwise(0)).cast("int").alias("horas_regla_rafaga"),
     ))
@@ -151,15 +144,16 @@ def main():
     spark = SparkSession.builder.appName("clima-diario").getOrCreate()
     spark.conf.set("spark.sql.session.timeZone", "America/Santiago")
 
+    salida = SALIDA_MUESTRA if muestra else SALIDA_REAL
     horario = leer_muestra(spark, MUESTRA_HORARIO) if muestra else leer_open_meteo(spark, ENTRADA_CRUDO)
     horario = horario.cache()
-    horario.write.mode("overwrite").parquet(SALIDA_HORARIO)
-    print(f"clima_horario: {horario.count()} filas -> {SALIDA_HORARIO}")
+    horario.write.mode("overwrite").parquet(salida + "clima_horario/")
+    print(f"clima_horario: {horario.count()} filas -> {salida}clima_horario/")
     horario.orderBy("celda_id", "fecha", "hora").show(5)
 
     diario = resumir_diario(horario).cache()
-    diario.write.mode("overwrite").parquet(SALIDA_DIARIO)
-    print(f"clima_diario: {diario.count()} filas -> {SALIDA_DIARIO}")
+    diario.write.mode("overwrite").parquet(salida + "clima_diario/")
+    print(f"clima_diario: {diario.count()} filas -> {salida}clima_diario/")
     diario.orderBy("celda_id", "fecha").show(10)
 
     if muestra:

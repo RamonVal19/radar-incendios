@@ -1,6 +1,6 @@
-# Cluster local: HDFS (1 NameNode + 1 DataNode) y Spark (1 master + 1 worker)
-# Levantar:  docker compose up -d
-# Apagar:    docker compose down   (los datos de HDFS se conservan en los volumenes)
+# Clúster local: HDFS (1 NameNode y 1 DataNode) y Spark (1 master y 1 worker)
+# Inicio:    docker compose up -d
+# Detención: docker compose down   (los datos de HDFS se conservan en los volúmenes)
 name: radar-incendios
 
 services:
@@ -16,7 +16,7 @@ services:
     env_file: hadoop.env
     volumes:
       - hdfs_namenode:/hadoop/dfs/name
-      - ./data:/data   # Carpeta data/ del repo, para subir archivos a HDFS
+      - ./data:/data   # Carpeta data/ del repositorio, para cargar archivos en HDFS
 
   datanode:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
@@ -41,7 +41,7 @@ services:
     environment:
       - HADOOP_USER_NAME=root
     volumes:
-      - ./:/opt/proyecto   # Todo el repo queda visible dentro del contenedor
+      - ./:/opt/proyecto   # El repositorio completo queda disponible dentro del contenedor
 
   spark-worker:
     image: apache/spark:3.5.3-python3

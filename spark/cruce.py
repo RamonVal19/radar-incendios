@@ -1,21 +1,23 @@
-"""Job de Spark del rol C: cruza focos, clima diario y celdas, y evalúa la regla 30-30-30.
+"""Trabajo de Spark que cruza los focos, el clima diario y las celdas, y evalúa la regla 30-30-30.
 
-Responsable: Alan Caro. Contrato: schemas/esquemas.md, secciones 5 (resultado) y 6 (evaluacion_regla).
+Responsable: Alan Caro. Genera las tablas resultado y evaluacion_regla, definidas en las
+secciones 5 y 6 de schemas/esquemas.md.
 
-Qué hace:
-  1. Arma una fila por celda y día (los días salen de clima_diario), haya o no focos,
-     con n_focos, frp_total, anio, temporada (julio a junio) y es_validacion.
-  2. Con una ventana por celda ordenada por fecha calcula las columnas del día anterior
-     (lag) y dias_sin_lluvia. El primer día de cada celda deja las columnas _d1 vacías y
-     dias_sin_lluvia parte contando desde ese día.
+Procedimiento:
+  1. Construye una fila por celda y día, con o sin focos, a partir de los días de clima_diario.
+     Cada fila incluye n_focos, frp_total, anio, temporada (julio a junio) y es_validacion.
+  2. Mediante una ventana por celda ordenada por fecha, calcula las columnas del día anterior
+     (lag) y dias_sin_lluvia. En el primer día de cada celda las columnas _d1 quedan vacías
+     y dias_sin_lluvia comienza a contar desde ese día.
   3. Calcula las cuatro versiones de la regla (diaria, simultanea, rafaga y diaria_d1)
      y dia_muchos_focos (n_focos >= UMBRAL_MUCHOS_FOCOS).
   4. Calcula evaluacion_regla por versión y temporada. Los días con 1 a UMBRAL-1 focos no
-     cuentan ni como acierto ni como falsa alarma. Si horas_regla viene vacía (plan B),
-     regla_simultanea y regla_rafaga quedan vacías y esas versiones no se evalúan.
-  5. Guarda resultado en Parquet particionada por anio y zona, y evaluacion_regla en Parquet.
+     se contabilizan como acierto ni como falsa alarma. Si horas_regla está vacía, como
+     ocurriría con la descarga diaria alternativa, regla_simultanea y regla_rafaga quedan
+     vacías y esas versiones no se evalúan.
+  5. Guarda resultado en Parquet, particionada por anio y zona, y evaluacion_regla en Parquet.
 
-Ejecutar (desde la carpeta del repo):
+Ejecución (desde la carpeta del repositorio):
 
   # Con la muestra (CSV de data/sample/), guarda en /prueba/
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 \\
@@ -29,7 +31,7 @@ Ejecutar (desde la carpeta del repo):
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 \\
       /opt/proyecto/spark/cruce.py --real
 
-  # Revisar lo guardado
+  # Revisión de los archivos guardados
   docker exec namenode hdfs dfs -ls /prueba
 """
 import argparse
@@ -39,7 +41,7 @@ from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
 
 # ---------------------------------------------------------------------------
-# Parámetros (se cambian aquí o con las opciones de la línea de comandos)
+# Parámetros (modificables aquí o mediante las opciones de la línea de comandos)
 # ---------------------------------------------------------------------------
 UMBRAL_MUCHOS_FOCOS = 8   # percentil 90 de n_focos (días con focos, temporadas 2013-2024), ver data/umbral.txt
 TEMPORADA_VALIDACION = 2025
@@ -84,7 +86,7 @@ COLUMNAS_RESULTADO = [
 
 def leer(spark, ruta, formato):
     if formato == "csv":
-        return spark.read.csv(ruta, header=True)  # todo como texto, los tipos se fijan abajo
+        return spark.read.csv(ruta, header=True)  # se lee como texto y los tipos se asignan después
     return spark.read.parquet(ruta)
 
 
@@ -118,24 +120,24 @@ def armar_resultado(celdas, clima, focos, umbral):
         F.round(F.sum("frp"), 2).alias("frp_total"),
     )
 
-    # Una fila por celda y día del clima. Solo entran las celdas de la lista fija.
+    # Una fila por celda y día de clima. Solo se incluyen las celdas de la lista fija.
     base = (clima.join(celdas, "celda_id", "inner")
             .join(focos_dia, ["celda_id", "fecha"], "left")
             .fillna({"n_focos": 0, "frp_total": 0.0}))
 
     w = Window.partitionBy("celda_id").orderBy("fecha")
 
-    # dias_sin_lluvia: cada día con lluvia (>= 1 mm) abre un grupo nuevo, y dentro del grupo se
-    # cuentan los días secos acumulados. El día con lluvia vale 0. Si lluvia_dia viene vacía,
-    # se toma como día sin dato y reinicia la cuenta (decisión nuestra, no está en el contrato).
+    # dias_sin_lluvia: Cada día con lluvia (>= 1 mm) inicia un grupo nuevo, y dentro de cada grupo
+    # se acumulan los días secos. El día con lluvia vale 0. Un día sin dato de lluvia también
+    # reinicia la cuenta, criterio adoptado por el grupo que no está definido en el contrato.
     seco = F.coalesce(F.col("lluvia_dia") < 1, F.lit(False))
     base = (base.withColumn("_seco", seco.cast("int"))
             .withColumn("_grupo", F.sum(1 - F.col("_seco")).over(w.rowsBetween(Window.unboundedPreceding, 0))))
     w_grupo = (Window.partitionBy("celda_id", "_grupo").orderBy("fecha")
                .rowsBetween(Window.unboundedPreceding, 0))
 
-    # Las comparaciones con null dan null, así que con plan B (horas_regla vacía)
-    # regla_simultanea y regla_rafaga quedan vacías, como pide el contrato.
+    # Las comparaciones con null resultan en null, por lo que si horas_regla está vacía,
+    # regla_simultanea y regla_rafaga también quedan vacías, como establece el contrato.
     regla_diaria = (F.col("tmax") > 30) & (F.col("hr_min") < 30) & (F.col("viento_max") > 30)
     anio = F.year("fecha")
     temporada = F.when(F.month("fecha") >= 7, anio + 1).otherwise(anio)
@@ -171,7 +173,7 @@ def armar_evaluacion(resultado):
             F.sum(F.when(alerta, F.col("n_focos")).otherwise(0)).cast("int").alias("focos_en_alerta"),
             F.sum("n_focos").cast("int").alias("focos_totales"),
             F.round(F.avg(muchos.cast("double")), 4).alias("tasa_base"),
-            F.count(F.col(col)).alias("_evaluables"),  # 0 si la regla viene toda vacía (plan B)
+            F.count(F.col(col)).alias("_evaluables"),  # 0 si la regla está vacía en toda la temporada
         ))
     evaluacion = partes[0]
     for p in partes[1:]:
@@ -237,13 +239,13 @@ def main():
     spark.sparkContext.setLogLevel("WARN")
     spark.conf.set("spark.sql.session.timeZone", "America/Santiago")
     if not a.real:
-        spark.conf.set("spark.sql.shuffle.partitions", "8")  # la muestra es chica: menos tareas, más rápido
+        spark.conf.set("spark.sql.shuffle.partitions", "8")  # la muestra es pequeña y requiere menos tareas
 
     celdas, clima, focos = leer_entradas(spark, rutas)
     resultado = armar_resultado(celdas, clima, focos, a.umbral).cache()
     evaluacion = armar_evaluacion(resultado).cache()
 
-    # Focos que no entran al cruce (celda fuera de la lista o día sin clima). Debería ser 0.
+    # Focos que quedan fuera del cruce (celda fuera de la lista o día sin clima). Se espera 0.
     perdidos = focos.join(resultado.select("celda_id", "fecha"), ["celda_id", "fecha"], "left_anti").count()
     print(f"Umbral dia_muchos_focos: n_focos >= {a.umbral}")
     print(f"Focos sin fila en resultado (celda fuera de la lista o día sin clima): {perdidos}")
@@ -253,7 +255,7 @@ def main():
     print(f"evaluacion_regla: {evaluacion.count()} filas")
     evaluacion.orderBy("temporada", "version").show(50, truncate=False)
 
-    # repartition deja un archivo por carpeta anio=/zona= en vez de muchos archivos chicos
+    # repartition genera un archivo por carpeta anio=/zona= en lugar de muchos archivos pequeños
     (resultado.repartition("anio", "zona")
      .write.mode("overwrite").partitionBy("anio", "zona").parquet(rutas["salida_resultado"]))
     evaluacion.write.mode("overwrite").parquet(rutas["salida_evaluacion"])

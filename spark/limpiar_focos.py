@@ -1,19 +1,23 @@
-"""Job de Spark que genera la tabla `focos` (contrato en schemas/esquemas.md, sección 2)
-y calcula el umbral de `dia_muchos_focos` (percentil 90 del histórico).
+"""Trabajo de Spark que genera la tabla `focos`, definida en la sección 2 de
+schemas/esquemas.md, y calcula el umbral de `dia_muchos_focos`.
 
 Responsable: Ramón Valenzuela.
 
-Qué hace:
-1. Lee los CSV de FIRMS VIIRS S-NPP de Chile desde HDFS (/raw/firms/).
-2. Se queda con los focos de vegetación (type = 0) dentro de la zona de estudio.
-3. Junta acq_date + acq_time (UTC) y los pasa a hora de Chile (America/Santiago) para obtener `fecha`.
-4. Deja solo las temporadas 2013 a 2025 (1-jul-2012 a 30-jun-2025), que son las que tienen clima.
-5. Calcula `celda_id` y descarta los focos que caen fuera de la tabla `celdas`.
-6. Guarda el resultado en /clean/focos/ (Parquet).
-7. Calcula el percentil 90 de focos por celda y día en las temporadas 2013-2024, contando solo
-   los días con al menos un foco (2025 se deja fuera porque es la temporada de validación), y lo deja en data/umbral.txt.
+Procedimiento:
+1. Lee los archivos CSV de NASA FIRMS (sensor VIIRS, satélite S-NPP) de Chile almacenados
+   en HDFS (/raw/firms/).
+2. Selecciona los focos de vegetación (type = 0) ubicados en la zona de estudio.
+3. Combina acq_date y acq_time, registrados en UTC, y los convierte a la hora de Chile
+   (America/Santiago) para obtener la fecha local del foco.
+4. Conserva las temporadas 2013 a 2025 (1 de julio de 2012 a 30 de junio de 2025), que son
+   las que disponen de datos climáticos.
+5. Asigna cada foco a su celda y descarta los que quedan fuera de la tabla `celdas`.
+6. Guarda el resultado en /clean/focos/ en formato Parquet.
+7. Calcula el percentil 90 de la cantidad de focos por celda y día en las temporadas
+   2013 a 2024, considerando solo los días con al menos un foco, y lo guarda en
+   data/umbral.txt. La temporada 2025 se excluye porque se reserva para la validación.
 
-Ejecutar (PowerShell, desde la carpeta del repo):
+Ejecución (PowerShell, desde la carpeta del repositorio):
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/limpiar_focos.py 2>$null
 """
 import argparse

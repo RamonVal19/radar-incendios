@@ -180,7 +180,7 @@ Ambas tablas se guardan en Parquet en `/clean/clima_horario/` y `/clean/clima_di
 # Datos reales: Lee /raw/open-meteo/ y genera clima_horario y clima_diario
 docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/clima_diario.py
 
-# Prueba con la muestra (se compara con data/sample/clima_diario.csv)
+# Prueba con la muestra (guarda en /prueba/ y se compara con data/sample/clima_diario.csv)
 docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/clima_diario.py --muestra
 ```
 

@@ -1,14 +1,14 @@
-"""Consulta de ejemplo en Elasticsearch: celda-días con alerta en una fecha dada.
+"""Consulta en Elasticsearch las celda-días con alerta en una fecha determinada.
 
-Responsable: Matías Vera (rol D). Sirve de respaldo para la demostración del video
-si el mapa de Kibana no funciona.
+Responsable: Matías Vera. Ofrece la misma información que el mapa de Kibana cuando este
+no está disponible.
 
-Ejecutar (PowerShell, desde la carpeta del repo):
+Ejecución (PowerShell, desde la carpeta del repositorio):
   docker exec spark-master python3 /opt/proyecto/scripts/consultar_es.py --fecha 2025-02-05 --es http://elasticsearch:9200
 Opciones:
   --regla  diaria | simultanea | rafaga | diaria_d1   (por defecto simultanea)
 
-La misma consulta, para pegar en Kibana > Dev Tools:
+La misma consulta, para ejecutarla en Kibana > Dev Tools:
   GET resultado/_search
   {
     "size": 100,

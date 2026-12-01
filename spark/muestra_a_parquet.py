@@ -1,22 +1,23 @@
-"""Convierte los CSV de data/sample/ a Parquet en HDFS, igual que los dejan los jobs reales.
+"""Convierte los CSV de data/sample/ a Parquet en HDFS, con la misma estructura que generan
+los trabajos de Spark sobre los datos reales.
 
-Responsable: Matías Vera (rol D). Contrato: schemas/esquemas.md.
+Responsable: Matías Vera. Contrato: schemas/esquemas.md.
 
-Sirve para probar Hive con archivos idénticos en forma a los de la ejecución final:
-mismos tipos que el contrato, Parquet escrito por Spark y `resultado` particionada por
-`anio` y `zona` (carpetas anio=2025/zona=-37/). Así se comprueba también que Hive lee
-bien las fechas (tipo date) que escribe Spark.
+Permite probar Hive con archivos equivalentes a los de la ejecución final: Los mismos tipos
+del contrato, Parquet escrito por Spark y `resultado` particionada por `anio` y `zona`
+(carpetas anio=2025/zona=-37/). También permite comprobar que Hive interpreta
+correctamente las fechas (tipo date) que escribe Spark.
 
-Los tipos se fijan con un esquema explícito en vez de inferirlos. Es importante porque
-Hive 3 falla al leer un Parquet INT64 (bigint) en una columna declarada INT, y Spark
-deja como bigint cualquier conteo hecho con count() si no se castea.
+Los tipos se fijan con un esquema explícito en lugar de inferirse, porque Hive 3 no puede
+leer una columna Parquet INT64 (bigint) declarada como INT, y Spark guarda como bigint
+cualquier conteo obtenido con count() si no se convierte explícitamente.
 
-Ejecutar (PowerShell, desde la carpeta del repo):
+Ejecución (PowerShell, desde la carpeta del repositorio):
   docker exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/proyecto/spark/muestra_a_parquet.py
-Revisar:
+Revisión:
   docker exec namenode hdfs dfs -ls -R /prueba/resultado
 
-Opcional: muestra_a_parquet.py <carpeta_entrada> <carpeta_salida> para usar otras rutas.
+Opcionalmente, muestra_a_parquet.py <carpeta_entrada> <carpeta_salida> permite usar otras rutas.
 """
 import sys
 
@@ -25,7 +26,7 @@ from pyspark.sql.types import (BooleanType, DateType, DoubleType, IntegerType,
                                StringType, StructField, StructType)
 
 # ---------------------------------------------------------------------------
-# Rutas (se pueden pasar como argumentos)
+# Rutas (pueden indicarse como argumentos)
 # ---------------------------------------------------------------------------
 ENTRADA = "file:///opt/proyecto/data/sample/"
 SALIDA = "hdfs://namenode:9000/prueba/"
@@ -69,7 +70,7 @@ ESQUEMAS = {
 spark = SparkSession.builder.appName("muestra-a-parquet").getOrCreate()
 
 for tabla, sch in ESQUEMAS.items():
-    # mode FAILFAST: si una fila no calza con el tipo del contrato, el job se detiene
+    # mode FAILFAST: Si una fila no coincide con el tipo del contrato, el trabajo se detiene
     df = (spark.read.csv(ENTRADA + tabla + ".csv", header=True, schema=sch,
                          dateFormat="yyyy-MM-dd", mode="FAILFAST"))
     escritor = df.coalesce(1).write.mode("overwrite")
@@ -78,7 +79,7 @@ for tabla, sch in ESQUEMAS.items():
     escritor.parquet(SALIDA + tabla + "/")
     print(f"{tabla}: {df.count()} filas -> {SALIDA}{tabla}/")
 
-# Comprobación: releer resultado como lo verá Hive (con las particiones)
+# Comprobación: Se relee resultado tal como lo verá Hive, con sus particiones
 res = spark.read.parquet(SALIDA + "resultado/")
 res.printSchema()
 res.groupBy("anio", "zona").count().orderBy("anio", "zona").show()

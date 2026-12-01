@@ -1,36 +1,36 @@
 #!/usr/bin/env python3
-"""Descarga el clima de Open-Meteo (API histórica) para las celdas de celdas.csv.
+"""Descarga el clima de la API histórica de Open-Meteo para las celdas de celdas.csv.
 
-Responsable: Alan Caro (rol B, descarga). Contrato: schemas/esquemas.md, sección 3.
+Responsable: Alan Caro. Contrato: schemas/esquemas.md, sección 3.
 
-Qué hace:
-  - Lee celdas.csv (columnas celda_id, lat_celda, lon_celda, ...).
-  - Con --desde y --hasta elige un rango de filas de celdas.csv (sin contar el
-    encabezado, desde 0, y --hasta no se incluye, igual que en Python). Así se reparte
-    la descarga entre varias redes: 0-92, 92-184 y 184-276.
-  - Guarda un archivo por celda, <celda_id>.csv, tal como lo entrega la API (con las
-    3 líneas de metadatos), que es lo que lee spark/clima_diario.py.
-  - Si el archivo ya existe, lo salta. Así la descarga se puede retomar si se corta.
-  - Escribe primero <celda_id>.csv.tmp y lo renombra al terminar, para no dejar
-    archivos incompletos.
-  - Si Open-Meteo responde 429 (límite superado), espera unos minutos y reintenta.
-    Si el límite superado es el diario, se detiene (se retoma al día siguiente).
-  - Con --diario baja las variables diarias del plan B.
-  - Anota cada descarga en <salida>/descargas_log.csv (segundos, bytes, filas).
+Procedimiento:
+  - Lee celdas.csv (columnas celda_id, lat_celda, lon_celda, entre otras).
+  - Con --desde y --hasta selecciona un rango de filas de celdas.csv, numeradas desde 0 sin
+    contar el encabezado y sin incluir --hasta, como en Python. Esto permitió repartir la
+    descarga entre tres redes: 0-92, 92-184 y 184-276.
+  - Guarda un archivo por celda, <celda_id>.csv, en el formato que entrega la API (con las
+    3 líneas de metadatos), que es el que lee spark/clima_diario.py.
+  - Omite los archivos ya existentes, por lo que una descarga interrumpida puede retomarse.
+  - Escribe primero <celda_id>.csv.tmp y lo renombra al finalizar, para evitar archivos
+    incompletos.
+  - Si Open-Meteo responde 429 (límite superado), espera unos minutos y reintenta. Si se
+    agota el límite diario, se detiene y la descarga se retoma al día siguiente.
+  - Con --diario descarga variables diarias, alternativa prevista que no fue necesario usar.
+  - Registra cada descarga en <salida>/descargas_log.csv (segundos, bytes y filas).
 
-Solo usa la biblioteca estándar de Python 3 (no hay que instalar nada).
+Utiliza solo la biblioteca estándar de Python 3, por lo que no requiere instalar paquetes.
 
-Ejemplos (desde la carpeta del repo):
+Ejemplos (desde la carpeta del repositorio):
 
   # Prueba: 5 celdas de la muestra, una semana
   python scripts/descargar_clima.py --celdas data/sample/celdas.csv \\
       --inicio 2023-02-01 --fin 2023-02-07 --salida ~/bigdata/clima_prueba
 
-  # Descarga de prueba: una celda, histórico completo
+  # Prueba: una celda, histórico completo
   python scripts/descargar_clima.py --desde 0 --hasta 1 \\
       --inicio 2012-06-30 --fin 2025-06-30 --salida ~/bigdata/clima_prueba_1celda
 
-  # Mi tercio de la descarga completa
+  # Primer tercio de la descarga completa (los tramos 92-184 y 184-276 se ejecutan desde otras redes)
   python scripts/descargar_clima.py --desde 0 --hasta 92 \\
       --inicio 2012-06-30 --fin 2025-06-30 --salida ~/bigdata/clima
 """
@@ -53,8 +53,8 @@ VARIABLES_DIARIAS = ["temperature_2m_max", "relative_humidity_2m_min", "wind_spe
                      "wind_gusts_10m_max", "precipitation_sum"]
 
 ESPERA_429 = 300        # segundos que se espera tras un 429 por minuto u hora
-MAX_REINTENTOS = 5      # para errores de red o 5xx (los 429 no cuentan)
-TIMEOUT = 300           # segundos por consulta (una consulta de 13 años es pesada)
+MAX_REINTENTOS = 5      # para errores de red o 5xx (los 429 no se contabilizan)
+TIMEOUT = 300           # segundos por consulta (una consulta de 13 años es extensa)
 
 
 def leer_celdas(ruta):
@@ -81,7 +81,7 @@ def armar_url(lat, lon, inicio, fin, diario):
 
 
 def motivo_error(err):
-    """Lee el campo 'reason' del JSON de error de Open-Meteo, si viene."""
+    """Obtiene el campo 'reason' del JSON de error de Open-Meteo, si existe."""
     try:
         return json.loads(err.read().decode("utf-8")).get("reason", "")
     except Exception:
@@ -101,7 +101,7 @@ def descargar(url):
             if e.code == 429:
                 if "daily" in motivo.lower():
                     raise LimiteDiario(motivo)
-                print(f"    429 ({motivo or 'límite superado'}). Espero {ESPERA_429 // 60} min y reintento...",
+                print(f"    429 ({motivo or 'límite superado'}). Se reintenta en {ESPERA_429 // 60} min...",
                       flush=True)
                 time.sleep(ESPERA_429)
                 continue
@@ -125,7 +125,7 @@ class LimiteDiario(Exception):
 
 
 def validar(contenido, fin):
-    """Revisa que el CSV traiga la tabla completa hasta la fecha final. Devuelve las filas de datos."""
+    """Verifica que el CSV contenga la tabla completa hasta la fecha final. Devuelve la cantidad de filas de datos."""
     lineas = contenido.decode("utf-8").strip().splitlines()
     if len(lineas) < 5 or not lineas[0].startswith("latitude,") or not lineas[3].startswith("time,"):
         raise RuntimeError("La respuesta no tiene el formato CSV esperado de Open-Meteo")
@@ -153,12 +153,12 @@ def main():
     p.add_argument("--salida", required=True, help="carpeta de salida (fuera del repositorio)")
     p.add_argument("--desde", type=int, default=0, help="primera fila de celdas.csv (desde 0)")
     p.add_argument("--hasta", type=int, default=None, help="fila final, no incluida (por defecto, hasta el final)")
-    p.add_argument("--diario", action="store_true", help="baja variables diarias (plan B)")
+    p.add_argument("--diario", action="store_true", help="descarga variables diarias en lugar de horarias")
     p.add_argument("--pausa", type=float, default=5.0, help="segundos entre consultas (por defecto 5)")
     a = p.parse_args()
 
     for f in (a.inicio, a.fin):
-        dt.date.fromisoformat(f)  # falla con un mensaje claro si la fecha está mal escrita
+        dt.date.fromisoformat(f)  # produce un error explícito si la fecha tiene un formato incorrecto
 
     celdas = leer_celdas(a.celdas)
     hasta = len(celdas) if a.hasta is None else min(a.hasta, len(celdas))
@@ -179,7 +179,7 @@ def main():
         destino = os.path.join(salida, f"{cid}.csv")
         if os.path.exists(destino):
             saltadas += 1
-            print(f"[{i}] {cid}: ya existe, la salto", flush=True)
+            print(f"[{i}] {cid}: ya existe, se omite", flush=True)
             continue
 
         url = armar_url(c["lat_celda"], c["lon_celda"], a.inicio, a.fin, a.diario)
@@ -190,7 +190,7 @@ def main():
             filas = validar(contenido, a.fin)
         except LimiteDiario as e:
             print(f"\nSe agotó el límite diario de Open-Meteo para esta red ({e}).\n"
-                  f"Vuelve a ejecutar el mismo comando mañana: las celdas ya bajadas se saltan.")
+                  f"Se debe ejecutar el mismo comando al día siguiente. Las celdas ya descargadas se omiten.")
             break
         except Exception as e:
             fallidas += 1
@@ -210,10 +210,10 @@ def main():
         if a.pausa:
             time.sleep(a.pausa)
 
-    print(f"\nListo: {bajadas} bajadas, {saltadas} ya existían, {fallidas} fallidas "
+    print(f"\nFinalizado: {bajadas} descargadas, {saltadas} ya existían, {fallidas} fallidas "
           f"({(time.time() - t_total) / 60:.1f} min). Log en {os.path.join(salida, 'descargas_log.csv')}")
     if fallidas:
-        print("Vuelve a ejecutar el mismo comando para reintentar las fallidas.")
+        print("Se debe ejecutar el mismo comando para reintentar las fallidas.")
         sys.exit(1)
 
 

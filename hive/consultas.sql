@@ -1,17 +1,17 @@
--- Consultas que responden la propuesta. Responsable: Matías Vera (rol D).
--- Cada consulta queda como una vista con nombre en la base radar, para poder
--- repetirla en el video o desde otra herramienta con un simple SELECT.
+-- Consultas que responden las preguntas de la propuesta. Responsable: Matías Vera.
+-- Cada consulta se guarda como una vista en la base radar, de modo que puede
+-- repetirse posteriormente con un SELECT.
 --
--- Requiere haber ejecutado antes hive/crear_tablas.sql.
--- Ejecutar (PowerShell, desde la carpeta del repo):
---   docker exec hive beeline -u jdbc:hive2://localhost:10000/ -n root -f /opt/proyecto/hive/consultas.sql
+-- Requiere haber ejecutado previamente hive/crear_tablas.sql.
+-- Ejecución (PowerShell, desde la carpeta del repositorio):
+--   docker exec hive beeline -u jdbc:hive2://localhost:10000/ -n hive -f /opt/proyecto/hive/consultas.sql
 
 USE radar;
 
 -- ---------------------------------------------------------------------------
 -- Consulta 1: zonas_propensas
--- ¿Qué bandas de latitud concentran más focos? Se separa histórico (2013-2024)
--- de validación (2025) para no mezclar ambos periodos.
+-- ¿Qué bandas de latitud concentran más focos? Se separa el histórico (2013-2024)
+-- de la validación (2025) para no mezclar ambos períodos.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW zonas_propensas AS
 SELECT
@@ -31,8 +31,8 @@ SELECT * FROM zonas_propensas ORDER BY periodo, focos DESC;
 -- ---------------------------------------------------------------------------
 -- Consulta 2: condiciones_dias_muchos_focos
 -- Clima promedio por zona en los días con muchos focos, comparado con el resto
--- de los días de la misma zona. Incluye el día anterior (_d1) para ver qué
--- condiciones se repiten antes de esos días.
+-- de los días de la misma zona. Incluye el día anterior (_d1) para identificar
+-- las condiciones que preceden a esos días.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW condiciones_dias_muchos_focos AS
 SELECT
@@ -57,8 +57,8 @@ SELECT * FROM condiciones_dias_muchos_focos ORDER BY zona, tipo_dia;
 -- Consulta 3: evaluacion_2025
 -- Aciertos y falsas alarmas de cada versión de la regla 30-30-30 en la
 -- temporada de validación. precision = aciertos / alertas, y cobertura =
--- aciertos / días con muchos focos. Se comparan contra tasa_base, que es lo que
--- acertaría una alerta al azar.
+-- aciertos / días con muchos focos. Ambas se comparan con tasa_base, que corresponde
+-- a la precisión esperada de una alerta emitida al azar.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW evaluacion_2025 AS
 SELECT

@@ -1,17 +1,18 @@
 -- Crea la base radar y sus tablas EXTERNAL sobre los Parquet que escribe Spark.
--- Responsable: Matías Vera (rol D). Contrato: schemas/esquemas.md.
+-- Responsable: Matías Vera. Contrato: schemas/esquemas.md.
 --
--- La carpeta base va como variable, para usar el mismo script en la prueba y en la final:
---   Prueba (muestra):  ruta=hdfs://namenode:9000/prueba
---   Final (Ramón):     ruta=hdfs://namenode:9000/clean
+-- La carpeta base se indica como variable, de modo que el mismo script sirve para la muestra
+-- y para los datos reales:
+--   Muestra:        ruta=hdfs://namenode:9000/prueba
+--   Datos reales:   ruta=hdfs://namenode:9000/clean
 --
--- Ejecutar (PowerShell, desde la carpeta del repo):
---   docker exec hive beeline -u jdbc:hive2://localhost:10000/ -n root --hivevar ruta=hdfs://namenode:9000/prueba -f /opt/proyecto/hive/crear_tablas.sql
+-- Ejecución (PowerShell, desde la carpeta del repositorio):
+--   docker exec hive beeline -u jdbc:hive2://localhost:10000/ -n hive --hivevar ruta=hdfs://namenode:9000/clean -f /opt/proyecto/hive/crear_tablas.sql
 --
--- Las tablas son EXTERNAL: borrarlas no borra los Parquet, y el script se puede repetir.
+-- Las tablas son EXTERNAL: Eliminarlas no elimina los Parquet, por lo que el script puede repetirse.
 
 -- La base se ubica en HDFS. Sin LOCATION, Hive intenta crearla en su disco local
--- (file:/user/hive/warehouse) y falla.
+-- (file:/user/hive/warehouse) y la operación falla.
 CREATE DATABASE IF NOT EXISTS radar
 LOCATION 'hdfs://namenode:9000/user/hive/warehouse/radar.db';
 USE radar;
@@ -70,8 +71,8 @@ CREATE EXTERNAL TABLE clima_diario (
 STORED AS PARQUET
 LOCATION '${hivevar:ruta}/clima_diario/';
 
--- anio y zona NO van como columnas: son las carpetas anio=.../zona=... que deja
--- partitionBy("anio", "zona") en Spark.
+-- anio y zona no se declaran como columnas, porque corresponden a las carpetas
+-- anio=.../zona=... que genera partitionBy("anio", "zona") en Spark.
 DROP TABLE IF EXISTS resultado;
 CREATE EXTERNAL TABLE resultado (
   fecha               DATE,
@@ -119,10 +120,10 @@ CREATE EXTERNAL TABLE evaluacion_regla (
 STORED AS PARQUET
 LOCATION '${hivevar:ruta}/evaluacion_regla/';
 
--- Sin esto Hive no ve las carpetas anio= y zona= y resultado devuelve cero filas.
+-- Sin este paso Hive no reconoce las carpetas anio= y zona= y resultado aparece vacía.
 MSCK REPAIR TABLE radar.resultado;
 
--- Comprobación rápida
+-- Verificación de las particiones y de la cantidad de filas
 SHOW PARTITIONS radar.resultado;
 SELECT 'celdas' AS tabla, COUNT(*) AS filas FROM radar.celdas
 UNION ALL SELECT 'focos', COUNT(*) FROM radar.focos
